@@ -261,6 +261,15 @@ config APP_SENSORS
 	select SENSOR
 	select ADC
 
+config APP_POWER_MONITOR
+	bool "Host 12 V rail monitor"
+	default y
+	depends on BOARD_HIFIVE_PREMIER_P550_MCU
+	depends on DT_HAS_TI_INA226_ENABLED && $(dt_nodelabel_enabled,ina226)
+	select SENSOR
+	select INA2XX
+	select INA226
+
 config REDFISH
 	bool "Redfish server"
 	default y

@@ -70,6 +70,10 @@ target_sources_ifdef(CONFIG_APP_BLOCKING_WORKQUEUE app PRIVATE
 	src/workq.c
 )
 
+target_sources_ifdef(CONFIG_APP_POWER_MONITOR app PRIVATE
+	src/power_monitor.c
+)
+
 target_sources_ifdef(CONFIG_APP_NTP app PRIVATE
 	src/ntp.c
 )
