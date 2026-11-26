@@ -21,6 +21,7 @@ LOG_MODULE_REGISTER(wallabmc, LOG_LEVEL_INF);
 #include "http.h"
 #include "https_cert.h"
 #include "power.h"
+#include "host.h"
 #include "rtc.h"
 #include "sensors.h"
 #include "jtag.h"
@@ -490,6 +491,9 @@ int main(void)
 		LOG_ERR("Reset init failed");
 		fail_status = true;
 	}
+
+	if (host_init() < 0)
+		LOG_WRN("Host communication unavailable");
 
 	LOG_DBG("JTAG init");
 	if (jtag_init() < 0) {

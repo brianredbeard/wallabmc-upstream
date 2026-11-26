@@ -40,6 +40,15 @@ enum hfp_cmd_type {
 	HFP_CMD_RESTART      = 0x08,
 };
 
+/* Extended BOARD_STATUS reply. Older responders may return their own status. */
+#define HFP_STATUS_SIGNATURE 0x434d4257U /* "WBMC" on the little-endian wire */
+struct hfp_status {
+	uint32_t signature;
+	uint8_t capabilities;
+} __attribute__((packed));
+
+#define HFP_CAP_OPENSBI_POWER_NOTIFY 0x01
+
 enum hfp_result {
 	HFP_RESULT_OK          = 0x00,
 	HFP_RESULT_ERROR       = 0x01,

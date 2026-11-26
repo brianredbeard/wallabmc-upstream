@@ -606,5 +606,6 @@ configdefault CACHE_MANAGEMENT
 
 rsource "src/eswin/Kconfig.board_identity"
 rsource "src/eswin/Kconfig.bootsel"
+rsource "src/eswin/Kconfig.som_protocol"
 
 source "Kconfig.zephyr"

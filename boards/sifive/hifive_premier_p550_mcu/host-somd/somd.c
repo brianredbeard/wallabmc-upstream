@@ -201,13 +201,17 @@ static void send_reply(int fd, const struct hfp_message *req,
 
 static void handle_request(int fd, const struct hfp_message *req)
 {
+	const struct hfp_status status = {
+		.signature = HFP_STATUS_SIGNATURE,
+		.capabilities = HFP_CAP_OPENSBI_POWER_NOTIFY,
+	};
 	struct hfp_pvt_info pvt;
 	const char *command;
 	int ret;
 
 	switch (req->cmd_type) {
 	case HFP_CMD_BOARD_STATUS:
-		send_reply(fd, req, HFP_RESULT_OK, NULL, 0);
+		send_reply(fd, req, HFP_RESULT_OK, (const uint8_t *)&status, sizeof(status));
 		break;
 	case HFP_CMD_PVT_INFO:
 		pvt.cpu_temp = read_thermal("/sys/class/thermal/thermal_zone0/temp");

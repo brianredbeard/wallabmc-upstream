@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: © 2026 Red Hat, LLC
+# SOM-MCU UART protocol (UART4 ↔ SoC UART2)
+
+config APP_HOST_COMMS
+	bool
+
+config SOM_PROTOCOL
+	bool "SOM-MCU UART4 communication protocol"
+	default y
+	depends on $(dt_alias_enabled,wallabmc-som-uart)
+	select APP_HOST_COMMS
+	select SERIAL
+	select UART_INTERRUPT_DRIVEN
+	help
+	  Bidirectional framed protocol between the BMC (MCU UART4) and the
+	  SoC (SoC UART2). Used for keepalive, PVT queries, and graceful
+	  shutdown/restart coordination with the host-side somd daemon.
+
+if SOM_PROTOCOL
+
+config SOM_PROTOCOL_TX_TIMEOUT_MS
+	int "SOM command response timeout (ms)"
+	default 2000
+
+config SOM_KEEPALIVE
+	bool "SOM keepalive health monitor"
+	default y
+	select APP_BLOCKING_WORKQUEUE
+
+config SOM_KEEPALIVE_INTERVAL_MS
+	int "Keepalive poll interval (ms)"
+	default 1000
+	depends on SOM_KEEPALIVE
+
+config SOM_KEEPALIVE_FAIL_THRESHOLD
+	int "Consecutive failures before marking SOM offline"
+	default 5
+	depends on SOM_KEEPALIVE
+
+config GRACEFUL_SHUTDOWN_TIMEOUT_MS
+	int "Graceful shutdown/restart completion timeout (ms)"
+	range 1000 300000
+	default 60000
+	help
+	  Wait this long for the P550 OpenSBI reset driver to confirm the OS
+	  has stopped. On timeout WallaBMC releases the power lock and reports
+	  failure. An operator may then force power off or reset the host.
+
+endif # SOM_PROTOCOL

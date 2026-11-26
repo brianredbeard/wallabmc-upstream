@@ -42,17 +42,21 @@ class PowerRequestTest(unittest.TestCase):
             REQUEST ^ command, 0xBDBABDBA,
         ))
 
-    def check_reply(self, task, command, result):
+    def check_reply(self, task, command, result, data=b""):
         frame = bytearray()
         deadline = time.monotonic() + 2
         while len(frame) != FRAME.size:
             ready = select.select([self.master], [], [], max(0, deadline - time.monotonic()))
             self.assertTrue(ready[0], "missing reply")
             frame.extend(os.read(self.master, FRAME.size - len(frame)))
-        header, tag, kind, cmd, rc, size, _, checksum, tail = FRAME.unpack(frame)
+        header, tag, kind, cmd, rc, size, payload, checksum, tail = FRAME.unpack(frame)
+        expected_checksum = REPLY ^ command ^ len(data)
+        for byte in data:
+            expected_checksum ^= byte
         self.assertEqual((header, tag, kind, cmd, rc, size, checksum, tail),
-                         (0xA55AAA55, task, REPLY, command, result, 0,
-                          REPLY ^ command, 0xBDBABDBA))
+                         (0xA55AAA55, task, REPLY, command, result, len(data),
+                          expected_checksum, 0xBDBABDBA))
+        self.assertEqual(payload[:size], data)
 
     def check_power(self, command, program, status):
         self.start_daemon(program, status)
@@ -61,7 +65,7 @@ class PowerRequestTest(unittest.TestCase):
         # The next frame must be the response to our status query. A spurious
         # completion NOTIFY or a daemon that exits early fails here.
         self.send(43, STATUS)
-        self.check_reply(43, STATUS, 0)
+        self.check_reply(43, STATUS, 0, b"WBMC\x01")
 
     def test_poweroff_rejected(self):
         self.check_power(OFF, "/sbin/poweroff", 256)

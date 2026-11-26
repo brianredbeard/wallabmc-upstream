@@ -24,6 +24,12 @@ int power_cycle(void);
 int power_reset(void);
 int power_force_off(void);
 
+#ifdef CONFIG_APP_HOST_COMMS
+/* Thread context. Hold the power lock until completion or timeout. */
+int host_graceful_shutdown(void);
+int host_graceful_restart(void);
+#endif
+
 /*
  * What the BMC knows about host power: 1 on, 0 off, negative unknown
  * (-ENODATA on a momentary-button board with no host-power-good input,

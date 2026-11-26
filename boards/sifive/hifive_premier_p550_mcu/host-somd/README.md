@@ -36,6 +36,23 @@ accepted the request. The P550 OpenSBI system-reset driver sends the final
 POWER_OFF or RESTART notification after Linux finishes shutting down.
 Install a version of OpenSBI that implements this P550 UART handshake.
 
+On the BMC shell use `som status`, `som temp`, `power shutdown`, or
+`power restart`. Install this daemon before using the graceful operations.
+It advertises the OpenSBI completion handshake in its BOARD_STATUS reply, the
+ASCII signature `WBMC` followed by a capabilities byte with bit 0 set. WallaBMC can still poll an older daemon but refuses to
+issue it a power request because it can send a premature completion.
+
+A graceful operation holds the host power lock while it waits for the
+command reply and a matching final notification. If either times out, or
+the host rejects the request, the BMC reports an error and leaves the
+rails and reset line alone. The default completion timeout is 60 seconds.
+Use `power force-off` or `reset` explicitly if recovery is necessary.
+
+OpenSBI notifications carry no transaction ID. WallaBMC ignores them
+outside a matching BMC-initiated operation to avoid acting on late or
+unsolicited completions. If a shutdown started locally on Linux leaves
+the host halted, use the BMC's explicit power or reset command.
+
 ## Build
 
 Native build on the RISC-V host (no dependencies beyond libc):

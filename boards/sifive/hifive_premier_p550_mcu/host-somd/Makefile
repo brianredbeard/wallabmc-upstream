@@ -24,8 +24,12 @@ test_protocol: test_protocol.c $(PROTOCOL_DIR)/hfp_protocol.h
 test_somd: somd.c test_system.c $(PROTOCOL_DIR)/hfp_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ somd.c test_system.c -Wl,--wrap=system
 
-test: test_protocol test_somd
+test_transaction: test_transaction.c $(PROTOCOL_DIR)/som_transaction.h $(PROTOCOL_DIR)/hfp_protocol.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ test_transaction.c
+
+test: test_protocol test_transaction test_somd
 	./test_protocol
+	./test_transaction
 	python3 test_daemon.py ./test_somd
 
 install: somd
@@ -33,6 +37,6 @@ install: somd
 	install -D -m 644 somd.service $(DESTDIR)/etc/systemd/system/somd.service
 
 clean:
-	rm -f somd test_protocol test_somd
+	rm -f somd test_protocol test_somd test_transaction
 
 .PHONY: install clean test

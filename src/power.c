@@ -5,6 +5,7 @@
 
 #include <zephyr/shell/shell.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ctype.h>
 #include <errno.h>
 #include <zephyr/sys/util.h>
@@ -17,6 +18,7 @@ LOG_MODULE_REGISTER(wallabmc_power);
 
 #include "config.h"
 #include "main.h"
+#include "host.h"
 #include "power.h"
 
 #define GPIO_POWER_1 DT_ALIAS(power_gpio_1)
@@ -842,11 +844,68 @@ static int cmd_power_state(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+#ifdef CONFIG_APP_HOST_COMMS
+/* Set only after the physical reset output was configured successfully. */
+static bool reset_ready;
+
+static int graceful_operation(bool restart)
+{
+	int ret = host_power_lock();
+
+	if (ret < 0)
+		return ret;
+
+	if (host_power_state() == 0) {
+		ret = restart ? power_on() : 0;
+	} else if ((restart && !reset_ready) || (!restart && ARRAY_SIZE(power_gpios) == 0)) {
+		ret = -ENOTSUP;
+	} else {
+		ret = host_wait_for_shutdown(restart);
+		if (ret == 0) {
+			/* Zephyr mutexes are recursive. Keep ownership until reset finishes. */
+			ret = restart ? power_reset() : force_off();
+		}
+	}
+	k_mutex_unlock(&host_power_mutex);
+	return ret;
+}
+
+int host_graceful_shutdown(void)
+{
+	return graceful_operation(false);
+}
+
+int host_graceful_restart(void)
+{
+	return graceful_operation(true);
+}
+
+static int cmd_power_graceful(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret;
+
+	if (!is_boot_finished())
+		return -EAGAIN;
+
+	if (!strcmp(argv[0], "restart"))
+		ret = host_graceful_restart();
+	else
+		ret = host_graceful_shutdown();
+	if (ret < 0)
+		shell_error(sh, "Graceful %s failed (err %d)", argv[0], ret);
+	return ret;
+}
+#endif
+
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_power_cmds,
 	SHELL_CMD(on,        NULL, "Power on (short press).",  cmd_power_on),
 	SHELL_CMD(off,       NULL, "Power off (short press).", cmd_power_off),
 	SHELL_CMD(force-off, NULL, "Force off (long press).",  cmd_power_force_off),
 	SHELL_CMD(state,     NULL, "Show host power state.",   cmd_power_state),
+#ifdef CONFIG_APP_HOST_COMMS
+	SHELL_CMD(shutdown, NULL, "Wait for the OS to shut down, then power off.", cmd_power_graceful),
+	SHELL_CMD(restart, NULL, "Wait for the OS to shut down, then restart.", cmd_power_graceful),
+#endif
 	SHELL_SUBCMD_SET_END
 );
 
@@ -882,6 +941,9 @@ int reset_init(void)
 		return -1;
 	}
 
+#ifdef CONFIG_APP_HOST_COMMS
+	reset_ready = true;
+#endif
 	return 0;
 }
 
