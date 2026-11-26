@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: © 2026 Red Hat, LLC
+# Carrier board identity from EEPROM
+
+config BOARD_IDENTITY
+	bool "Board identity from EEPROM"
+	default y
+	depends on $(dt_alias_enabled,carrier-eeprom) && DT_HAS_ATMEL_AT24_ENABLED
+	select EEPROM
+	select CRC
+	help
+	  Read carrier board identity (serial number, MAC addresses,
+	  PCB revision) from AT24C02C EEPROM on I2C1. The MCU reads
+	  the EEPROM directly with write protection asserted.

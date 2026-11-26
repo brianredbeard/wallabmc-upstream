@@ -58,6 +58,9 @@ target_sources(app PRIVATE
 	src/time.c
 )
 
+target_sources_ifdef(CONFIG_BOARD_IDENTITY app PRIVATE src/eswin/board_identity.c)
+target_sources_ifdef(CONFIG_BOOTSEL app PRIVATE src/eswin/bootsel.c)
+
 target_sources_ifdef(CONFIG_RTC app PRIVATE
 	src/rtc.c
 )

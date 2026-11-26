@@ -29,6 +29,7 @@
 #include "config.h"
 #include "http.h"
 #include "power.h"
+#include "eswin/board_identity.h"
 #include "time.h"
 #include "sensors.h"
 #include "vpd.h"
@@ -1542,7 +1543,17 @@ REDFISH_HANDLER(systems_collection, "/redfish/v1/Systems",
 		systems_collection_get_handler, NULL, NULL);
 
 /*** /redfish/v1/Systems/system ***/
-static char serial_number[] = "12345";
+#ifdef CONFIG_BOARD_IDENTITY
+static const char *system_serial_number(void)
+{
+	return board_identity_serial();
+}
+#else
+static const char *system_serial_number(void)
+{
+	return "12345";
+}
+#endif
 
 /*
  * PowerState is encoded through JSON_TOK_ENCODED_OBJ so it can be null:
@@ -1734,7 +1745,7 @@ static int system_get_handler(struct http_resource_user_data *user_data)
 		.system_type = "Physical",
 		.manufacturer = CONFIG_REDFISH_SYSTEM_MANUFACTURER,
 		.model = CONFIG_REDFISH_SYSTEM_MODEL,
-		.serial_number = serial_number,
+		.serial_number = system_serial_number(),
 		.processor_summary = {
 			.odata_type = "#ProcessorSummary.v1_4_0.ProcessorSummary",
 			.count = CONFIG_REDFISH_SYSTEM_PROCESSOR_COUNT,
@@ -1955,7 +1966,7 @@ static int chassis_get_handler(struct http_resource_user_data *user_data)
 		.chassis_type = "StandAlone",
 		.manufacturer = CONFIG_REDFISH_SYSTEM_MANUFACTURER,
 		.model = CONFIG_REDFISH_SYSTEM_MODEL,
-		.serial_number = serial_number,
+		.serial_number = system_serial_number(),
 		.power_state = power_state_json(),
 		.sensors = {
 			.odata_id = "/redfish/v1/Chassis/1/Sensors"

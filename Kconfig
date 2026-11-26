@@ -604,4 +604,7 @@ endif # ETH_PHY_DRIVER
 configdefault CACHE_MANAGEMENT
 	default y if SOC_SERIES_STM32F7X
 
+rsource "src/eswin/Kconfig.board_identity"
+rsource "src/eswin/Kconfig.bootsel"
+
 source "Kconfig.zephyr"

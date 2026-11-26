@@ -30,6 +30,8 @@ LOG_MODULE_REGISTER(wallabmc, LOG_LEVEL_INF);
 #include "vpd.h"
 #include "workq.h"
 #include "git_sha.h"
+#include "eswin/board_identity.h"
+#include "eswin/bootsel.h"
 
 #define STATUS_LED DT_ALIAS(status_led)
 
@@ -422,6 +424,17 @@ int main(void)
 		LOG_ERR("RTC init failed");
 		fail_status = true;
 	}
+
+#ifdef CONFIG_BOARD_IDENTITY
+	if (board_identity_init() < 0)
+		LOG_WRN("Carrier board EEPROM identity unavailable");
+#endif
+#ifdef CONFIG_BOOTSEL
+	if (bootsel_init() < 0) {
+		LOG_ERR("Could not release host boot select pins");
+		fail_status = true;
+	}
+#endif
 
 	LOG_DBG("VPD init");
 	if (vpd_init() < 0) {
