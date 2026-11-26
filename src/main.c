@@ -13,6 +13,7 @@ LOG_MODULE_REGISTER(wallabmc, LOG_LEVEL_INF);
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/shell/shell.h>
 
+#include "fan.h"
 #include "fs.h"
 #include "config.h"
 #include "button.h"
@@ -469,6 +470,11 @@ int main(void)
 	LOG_DBG("Power init");
 	if (power_init() < 0) {
 		LOG_ERR("Power init failed");
+		fail_status = true;
+	}
+
+	if (fan_init() < 0) {
+		LOG_ERR("Fan PWM init failed");
 		fail_status = true;
 	}
 

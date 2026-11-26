@@ -256,6 +256,19 @@ config APP_BMC_UUID
 	select UUID_V5
 	select HWINFO
 
+config APP_FAN_CONTROL
+	bool "Chassis fan control"
+	default y
+	depends on $(dt_nodelabel_enabled_with_compat,fan0,pwm-fan)
+	depends on $(dt_nodelabel_enabled_with_compat,fan1,pwm-fan)
+	select PWM
+
+config APP_FAN_DEFAULT_DUTY_PCT
+	int "Initial chassis fan duty cycle (%)"
+	depends on APP_FAN_CONTROL
+	range 0 100
+	default 50
+
 config APP_SENSORS
 	bool "BMC Sensors (temperature)"
 	select SENSOR
