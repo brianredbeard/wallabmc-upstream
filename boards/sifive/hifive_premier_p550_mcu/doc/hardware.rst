@@ -873,8 +873,10 @@ Packet format (267 bytes, 0x10B)
      - tail
      - ``BA BD BA BD``
 
-Both request and response use the same 267-byte frame format. The SoC runs a
-matching daemon that receives on its UART0 and responds in the same format.
+Both requests and responses use the same 267-byte frame format. The SoC daemon
+communicates over UART2 at 0x50920000, connected to MCU UART4. The vendor
+Linux image names this port ``/dev/ttyS2``. Other images can assign a
+different tty number.
 
 Message types
 --------------
