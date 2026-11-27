@@ -16,7 +16,7 @@ SiFive HiFive Premier P550 board provides the following hardware components:
 - ARM reg 32-bit Cortex reg -M4 CPU with FPU
 - 168 MHz max CPU frequency
 - VDD from 1.8 V to 3.6 V
-- 8MHz system crystal
+- 25 MHz system crystal
 - 32.768KHz RTC crystal
 - JTAG/SWD header
 - 512 kB Flash
@@ -33,12 +33,12 @@ System Clock
 
 The System Clock could be driven by internal or external oscillator,
 as well as main PLL clock. By default System clock is driven by PLL clock
-at 168MHz, driven by 8MHz high speed external clock.
+at 168MHz, driven by the 25 MHz high-speed external clock.
 
 Serial Port
 ===========
 
-The Zephyr console output is assigned to UART1. Default settings are 115200 8N1.
+The Zephyr console output is assigned to USART3 (PD8/PD9 on FT4232H channel D). Default settings are 115200 8N1.
 
 Programming and Debugging
 *************************
@@ -52,8 +52,8 @@ flashed in the usual way (see :ref:`build_an_application` and
 Flashing
 ========
 
-SiFive HiFive Premier board includes an ST-LINK/V2 embedded debug tool interface.
-This interface is supported by the openocd version included in Zephyr SDK.
+The debug USB-C connector J23 exposes the STM32 JTAG interface on channel B
+of the FT4232H. The board OpenOCD configuration selects this channel by default.
 
 Flashing an application to SiFive HiFive Premier STM32
 ------------------------------------------------------

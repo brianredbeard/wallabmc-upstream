@@ -1,31 +1,53 @@
-# Quick installation
+# HiFive Premier P550 flashing and debugging
 
-SiFive made an openocd cfg public [here](https://github.com/sifiveinc/hifive-premier-p550-tools/blob/master/mcu-firmware/stm32_openocd.cfg)
-```
-wget https://raw.githubusercontent.com/sifiveinc/hifive-premier-p550-tools/refs/heads/master/mcu-firmware/stm32_openocd.cfg
+Connect the debug USB-C port (J23). Its FT4232H exposes four interfaces.
+
+| Interface | Connection |
+| --- | --- |
+| A (`if00`) | EIC7700X JTAG when J53 is open |
+| B (`if01`) | STM32F407 BMC JTAG |
+| C (`if02`) | SoC UART0 console when the UART mux selects USB |
+| D (`if03`) | BMC USART3 console, including the Zephyr shell |
+
+Both serial consoles run at 115200 baud, 8N1. On Linux, select the
+`if02` or `if03` entry for this adapter under `/dev/serial/by-id/`.
+
+## Flash WallaBMC
+
+From the repository root, build and flash both MCUboot and its signed
+application through channel B.
+
+```sh
+west build -p --sysbuild -b hifive_premier_p550_mcu
+west flash --runner openocd
 ```
 
-Connect a USB-C cable to the P550 debug port.
+To flash a CI build, extract `wallabmc-firmware-hifive_premier_p550_mcu`
+from a successful [firmware build](https://github.com/tenstorrent-riscv-software/wallabmc/actions/workflows/build.yml).
+Set `cfg` to the board configuration path, then run these commands from the
+extracted directory.
 
-You can download the WallaBMC p550 images from a successful github actions run from [here](https://github.com/tenstorrent/wallabmc/actions).
-Look for the `wallabmc-firmware-hifive_premier_p550_mcu` artifact (github doesn't provide a static link). Unzip this and do:
-```
-openocd -f stm32_openocd.cfg -c 'init; halt; flash write_image erase mcuboot.hex ; flash write_image erase wallabmc.signed.hex ; reset; exit'
-```
-
-This should flash and then restart the BMC. You should then see output on the USB UART. (_NOTE: There are two UARTS on the USB. One for the host p550 and one for the STM32_)
-
-If you are building yourself with west, follow the build instructions from the [README](../README.md) and then flash with:
-```
-openocd -f stm32_openocd.cfg -c 'init; halt; flash write_image erase build/mcuboot/zephyr/zephyr.hex ; flash write_image erase build/wallabmc/zephyr/zephyr.signed.hex ; reset; exit'
+```sh
+cfg=/path/to/wallabmc/boards/sifive/hifive_premier_p550_mcu/support/openocd.cfg
+openocd -f "$cfg" -c 'program mcuboot.hex verify' \
+    -c 'program wallabmc.signed.hex verify reset exit'
 ```
 
-# Flash standard firmware from SiFive
+To restore the original BMC image, download SiFive’s [STM32F407VET6_BMC.elf](https://github.com/sifiveinc/hifive-premier-p550-tools/tree/master/mcu-firmware)
+and use the same configuration.
 
-If you want to go back to the original firmware, do this:
+```sh
+openocd -f "$cfg" -c 'program STM32F407VET6_BMC.elf verify reset exit'
+```
 
+## Debug the SoC
+
+With the host powered on and J53 open, select the SoC before loading the
+configuration. Channel A exposes the four P550 harts as a single GDB target.
+
+```sh
+openocd -c 'set P550_TARGET soc' -f "$cfg"
 ```
-wget https://raw.githubusercontent.com/sifiveinc/hifive-premier-p550-tools/refs/heads/master/mcu-firmware/stm32_openocd.cfg
-wget https://raw.githubusercontent.com/sifiveinc/hifive-premier-p550-tools/refs/heads/master/mcu-firmware/STM32F407VET6_BMC.elf
-openocd -f stm32_openocd.cfg -c 'init; halt; program STM32F407VET6_BMC.elf; reset; exit'
-```
+
+From a RISC-V-capable GDB, run `target extended-remote localhost:3333`,
+then `info threads` to list the harts.
