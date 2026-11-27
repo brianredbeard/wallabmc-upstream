@@ -158,7 +158,7 @@ static const struct gpio_dt_spec power_good_gpio = { 0 };
  */
 static K_MUTEX_DEFINE(host_power_mutex);
 
-static int host_power_lock(void)
+int host_power_lock(void)
 {
 	int ret = k_mutex_lock(&host_power_mutex, K_NO_WAIT);
 
@@ -167,6 +167,15 @@ static int host_power_lock(void)
 
 	return ret;	/* -EBUSY */
 }
+
+void host_power_unlock(void)
+{
+	k_mutex_unlock(&host_power_mutex);
+}
+
+#ifdef CONFIG_APP_HOST_COMMS
+static bool host_rails_ready;
+#endif
 
 /*
  * Level-driven boards only: the level last written to the power GPIOs,
@@ -560,7 +569,7 @@ int power_force_off(void)
 
 	ret = force_off();
 
-	k_mutex_unlock(&host_power_mutex);
+	host_power_unlock();
 
 	return ret;
 }
@@ -600,7 +609,7 @@ int power_cycle(void)
 	/* Not through power_on(): its unknown-state warning is wrong after a force-off */
 	ret = power_press();
 out:
-	k_mutex_unlock(&host_power_mutex);
+	host_power_unlock();
 	return ret;
 }
 
@@ -617,7 +626,7 @@ int power_set_state(bool on)
 	else
 		ret = power_off();
 
-	k_mutex_unlock(&host_power_mutex);
+	host_power_unlock();
 
 	if (ret < 0) {
 		LOG_ERR("Failed to set power state: %d", ret);
@@ -714,6 +723,9 @@ int power_init(void)
 			"power on/off always press");
 	}
 
+#ifdef CONFIG_APP_HOST_COMMS
+	host_rails_ready = ARRAY_SIZE(power_gpios) > 0 && !IS_ENABLED(CONFIG_APP_HOST_POWER_PULSE);
+#endif
 	return 0;
 }
 
@@ -759,7 +771,7 @@ int power_auto_poweron(void)
 	if (ret < 0)
 		LOG_ERR("Auto power-on failed: %d", ret);
 out:
-	k_mutex_unlock(&host_power_mutex);
+	host_power_unlock();
 	return ret;
 }
 
@@ -845,9 +857,6 @@ static int cmd_power_state(const struct shell *sh, size_t argc, char **argv)
 }
 
 #ifdef CONFIG_APP_HOST_COMMS
-/* Set only after the physical reset output was configured successfully. */
-static bool reset_ready;
-
 static int graceful_operation(bool restart)
 {
 	int ret = host_power_lock();
@@ -856,17 +865,19 @@ static int graceful_operation(bool restart)
 		return ret;
 
 	if (host_power_state() == 0) {
-		ret = restart ? power_on() : 0;
-	} else if ((restart && !reset_ready) || (!restart && ARRAY_SIZE(power_gpios) == 0)) {
+		ret = restart ? -EHOSTDOWN : 0;
+	} else if (!host_rails_ready) {
 		ret = -ENOTSUP;
 	} else {
 		ret = host_wait_for_shutdown(restart);
 		if (ret == 0) {
-			/* Zephyr mutexes are recursive. Keep ownership until reset finishes. */
-			ret = restart ? power_reset() : force_off();
+			/* OpenSBI requests a cold restart. power_cycle() takes
+			 * this recursive mutex and keeps the rails off for two seconds.
+			 */
+			ret = restart ? power_cycle() : force_off();
 		}
 	}
-	k_mutex_unlock(&host_power_mutex);
+	host_power_unlock();
 	return ret;
 }
 
@@ -941,9 +952,6 @@ int reset_init(void)
 		return -1;
 	}
 
-#ifdef CONFIG_APP_HOST_COMMS
-	reset_ready = true;
-#endif
 	return 0;
 }
 
@@ -1007,7 +1015,7 @@ int power_reset(void)
 
 	ret = reset_set(0);
 out:
-	k_mutex_unlock(&host_power_mutex);
+	host_power_unlock();
 	return ret;
 }
 

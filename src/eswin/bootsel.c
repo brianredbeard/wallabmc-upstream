@@ -10,6 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../main.h"
+#include "../power.h"
 #include "bootsel.h"
 
 LOG_MODULE_REGISTER(bootsel, LOG_LEVEL_INF);
@@ -43,7 +45,7 @@ static int set_hw_mode(void)
 	return err;
 }
 
-int bootsel_set_hw_mode(void)
+static int bootsel_set_hw_mode(void)
 {
 	int ret;
 
@@ -53,7 +55,7 @@ int bootsel_set_hw_mode(void)
 	return ret;
 }
 
-int bootsel_set_sw_mode(uint8_t value)
+static int bootsel_set_sw_mode(uint8_t value)
 {
 	int ret = 0;
 
@@ -93,7 +95,7 @@ static int bootsel_read(uint8_t *value, bool *software)
 	return ret < 0 ? ret : 0;
 }
 
-const char *bootsel_boot_source(uint8_t sel)
+static const char *bootsel_boot_source(uint8_t sel)
 {
 	switch (sel & 0x0F) {
 	case 0x00: return "SCPU ROM -> UART";
@@ -140,32 +142,35 @@ static int cmd_bootsel_get(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_bootsel_set(const struct shell *sh, size_t argc, char **argv)
 {
-	if (argc < 2) {
-		shell_error(sh, "Usage: bootsel set <0-15|hw>");
+	unsigned long value = 0;
+	bool hardware;
+	int ret;
+
+	if (!is_boot_finished())
+		return -EAGAIN;
+	if (argc != 2)
 		return -EINVAL;
+	hardware = strcmp(argv[1], "hw") == 0;
+	if (!hardware) {
+		char *end;
+		value = strtoul(argv[1], &end, 0);
+		if (end == argv[1] || *end || value > 15) {
+			shell_error(sh, "Value must be 0-15 (4-bit boot select)");
+			return -EINVAL;
+		}
 	}
 
-	if (strcmp(argv[1], "hw") == 0) {
-		return bootsel_set_hw_mode();
-	}
-
-	char *end;
-	unsigned long val = strtoul(argv[1], &end, 0);
-	if (end == argv[1] || *end || val > 15) {
-		shell_error(sh, "Value must be 0-15 (4-bit boot select)");
-		return -EINVAL;
-	}
-
-	int ret = bootsel_set_sw_mode((uint8_t)val);
-	if (ret < 0) {
-		shell_error(sh, "Failed to set boot select: %d", ret);
+	ret = host_power_lock();
+	if (ret < 0)
 		return ret;
-	}
-
-	shell_print(sh, "Boot select set to 0x%lx (%s)", val,
-		    bootsel_boot_source((uint8_t)val));
-
-	return 0;
+	ret = hardware ? bootsel_set_hw_mode() : bootsel_set_sw_mode((uint8_t)value);
+	host_power_unlock();
+	if (ret < 0)
+		shell_error(sh, "Failed to set boot select: %d", ret);
+	else if (!hardware)
+		shell_print(sh, "Boot select set to 0x%lx (%s)", value,
+			    bootsel_boot_source((uint8_t)value));
+	return ret;
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_bootsel_cmds,

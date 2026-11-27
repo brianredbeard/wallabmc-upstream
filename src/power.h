@@ -9,6 +9,12 @@ int power_init(void);
 int reset_init(void);
 int power_auto_poweron(void);
 
+/* Serialize board controls that must remain stable throughout a host power operation.
+ * Thread context. A concurrent operator gets -EBUSY and can retry.
+ */
+int host_power_lock(void);
+void host_power_unlock(void);
+
 /*
  * Host power operations. Each holds the host power lock for its whole
  * duration on the caller's thread (on a momentary-button board a press
