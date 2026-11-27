@@ -333,19 +333,19 @@ Fan control (PD12, PD13 PWM outputs; PE6, PB14 tachometer inputs)
    * - **PD12**
      - MCU TIMER4 PWM1 (TIM4_CH1)
      - Output
-     - CPU/SOM fan PWM speed control
+     - J35 carrier fan PWM speed control
    * - **PD13**
      - MCU TIMER4 PWM2 (TIM4_CH2)
      - Output
-     - Chassis fan PWM speed control
+     - J36 carrier fan PWM speed control
    * - **PE6**
      - CHASS FAN TACH1
      - Input
-     - SOM fan tachometer (J35 pin 3)
+     - J35 carrier fan tachometer (pin 3)
    * - **PB14**
      - CHASS FAN TACH2
      - Input
-     - Chassis fan tachometer (J36 pin 3)
+     - J36 carrier fan tachometer (pin 3)
 
 Note: The schematic also shows TIM4_CH3 (PD14) and TIM4_CH4 (PD15) on the
 STM32 pinout, but only CH1 and CH2 are listed in the MCU IO function table.
@@ -353,9 +353,11 @@ STM32 pinout, but only CH1 and CH2 are listed in the MCU IO function table.
 Both PWM outputs use Timer 4 (TIM4). The tachometer inputs typically provide
 two pulses per revolution for standard PC fans.
 
-The board nodes ``fan0`` (SOM, J35) and ``fan1`` (chassis, J36) each
-describe a 25 kHz PWM and a tachometer GPIO. Q27 and Q26 invert the PWM
-signals between the MCU and the connectors (sheet 24).
+The board nodes ``fan0`` (J35) and ``fan1`` (J36) each describe a 25 kHz
+PWM and a tachometer GPIO. Q27 and Q26 invert the PWM signals between the
+MCU and the connectors. J35 and J36 are 12 V carrier fan headers. The
+separate 5 V CPU fan header, J18, connects to the SoC's own PWM and
+tachometer signals (sheet 24).
 
 I2C buses (I2C1: PB6/PB7, I2C3: PA8/PC9)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
