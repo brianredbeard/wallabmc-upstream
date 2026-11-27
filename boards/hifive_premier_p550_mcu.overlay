@@ -28,6 +28,14 @@
     };
 
     aliases {
+        reset-button = &user_button_recovery;
+        bootsel-0 = &bootsel0;
+        bootsel-1 = &bootsel1;
+        bootsel-2 = &bootsel2;
+        bootsel-3 = &bootsel3;
+        carrier-eeprom = &eeprom;
+        wallabmc-som-uart = &uart4;
+
         jtagtck = &jtagtck;
         jtagtms = &jtagtms;
         jtagtdi = &jtagtdi;

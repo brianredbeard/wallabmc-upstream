@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: © 2026 Brian 'redbeard' Harrington
+# SPDX-License-Identifier: Apache-2.0
+
+description: PWM-controlled fan with an optional tachometer output
+compatible: "pwm-fan"
+include: base.yaml
+
+properties:
+  pwms:
+    type: phandle-array
+    required: true
+    description: PWM output controlling the fan speed
+  tach-gpios:
+    type: phandle-array
+    description: Fan tachometer pulse input

@@ -9,6 +9,7 @@ ram: 192
 flash: 512
 supported:
   - can
+  - i2c
   - pwm
   - counter
   - spi

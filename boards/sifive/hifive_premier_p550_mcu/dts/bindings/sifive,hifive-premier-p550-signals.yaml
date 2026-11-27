@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: © 2026 Brian 'redbeard' Harrington
+# SPDX-License-Identifier: Apache-2.0
+
+description: GPIO signals between the HiFive Premier P550 MCU and carrier
+compatible: "sifive,hifive-premier-p550-signals"
+include: base.yaml
+
+child-binding:
+  description: Individually addressable carrier signal
+  properties:
+    gpios:
+      type: phandle-array
+      required: true

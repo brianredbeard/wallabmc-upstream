@@ -66,11 +66,11 @@ Currently implemented in WallaBMC
    * - PE9
      - LED_PWM1 (Red)
      - ``red_led``
-     - RGB LED red channel (defined, unused by code)
+     - RGB LED red channel, selected as the application power indicator
    * - PB1
      - RECOVERY KEY (K_REC)
-     - ``user_button_recovery`` / ``sw0``
-     - Recovery button. Active LOW. **Bug**: ``reset-button`` alias missing in overlay, so ``button_init()`` silently skips.
+     - ``user_button_recovery`` / ``sw0``, ``reset-button``
+     - Hold the active-low recovery button for ten seconds to clear the BMC configuration and reboot.
    * - PB15
      - UART MUX SEL
      - ``uartmuxsel``
@@ -82,11 +82,11 @@ Currently implemented in WallaBMC
    * - PC6/PC7
      - USART6 TX/RX
      - ``usart6``
-     - Console bridge to SoC UART0 (DMA-enabled)
+     - Console bridge to SoC UART0
    * - PC10/PC11
      - UART4 TX/RX
-     - ``uart4``
-     - Connected to SoC UART2 (enabled in DTS, unused by code)
+     - ``uart4`` / ``wallabmc-som-uart``
+     - Serial link to SoC UART2 for the management protocol described below
    * - PE0
      - JTAG TCK
      - ``jtagtck``
@@ -124,8 +124,8 @@ Currently implemented in WallaBMC
      - (part of mac)
      - Ethernet PHY reset. Active LOW.
 
-NOT yet implemented (features to add)
---------------------------------------
+Carrier control and peripheral wiring
+-------------------------------------
 
 SOM reset control (PD5 output, PD6 input)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -187,19 +187,8 @@ Power-good monitoring (PE5)
      - HIGH
      - Combined power-good from VDD_5V_SOM_PG and VDD_5V_SYS_PG buck converters. HIGH = power rails stable.
 
-**Implementation**: Add a GPIO input node. Use it to:
-
-#. Confirm power-on completed successfully after asserting DC_EN + ATX_PS_ON
-#. Detect unexpected power loss (interrupt on falling edge)
-#. Report true hardware power status via Redfish and shell (instead of just
-   tracking the software-requested state)
-
-.. code-block:: dts
-
-   pwrok: pwrok {
-       gpios = <&gpioe 5 GPIO_ACTIVE_HIGH>;
-       label = "DCDC_PWR_OK";
-   };
+The board exposes PE5 as ``pwrok``. A power sequencer can sample this input
+to check that the buck converters have settled.
 
 Power button input (PA12)
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -218,18 +207,8 @@ Power button input (PA12)
      - LOW
      - Front-panel power button press detection. Active-low.
 
-**Implementation**: This is distinct from the recovery button (PB1). It allows
-the BMC to detect a physical power button press and trigger power on/off of the
-host. Add as a gpio-key with interrupt support and connect to the power
-on/off logic. Consider toggle behavior (press = power on if off, power off if
-on) and configurable long-press for force-off.
-
-.. code-block:: dts
-
-   power_button: power_button {
-       gpios = <&gpioa 12 GPIO_ACTIVE_LOW>;
-       label = "POWER_BUTTON";
-   };
+The ``power_button`` node describes the front-panel power switch. The BMC
+recovery button is on PB1.
 
 SOM boot mode selection (PD0, PD1, PD2, PD3)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -349,10 +328,12 @@ When OTP security bit = 0 (all 4 bits used):
      - SPI NOR
      - USB
 
-**Implementation**: Add GPIO output nodes for each pin. Implement a ``boot``
-shell command that allows selecting the SoC boot source before power-on or
-reset. Store the selected boot mode in persistent config. Default to
-high-impedance (follow DIP switch) unless explicitly overridden.
+Aliases ``bootsel-0`` through ``bootsel-3`` identify PD0 through PD3.
+Sheet 19 shows a 100 kΩ pull-up to the host 1.8 V supply on each strap.
+SW1 and the optional parallel header J56 pull selected straps low through
+1 kΩ. The MCU uses open-drain outputs so that a released strap follows its
+host supply, including when the host is off. For software selection, turn
+SW1 off and leave J56 open. Release all four pins for manual selection.
 
 Fan control (PD12, PD13 PWM outputs; PE6, PB14 tachometer inputs)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -375,11 +356,11 @@ Fan control (PD12, PD13 PWM outputs; PE6, PB14 tachometer inputs)
    * - **PE6**
      - CHASS FAN TACH1
      - Input
-     - Chassis fan 1 tachometer (RPM sensing)
+     - SOM fan tachometer (J35 pin 3)
    * - **PB14**
      - CHASS FAN TACH2
      - Input
-     - Chassis fan 2 tachometer (RPM sensing)
+     - Chassis fan tachometer (J36 pin 3)
 
 Note: The schematic also shows TIM4_CH3 (PD14) and TIM4_CH4 (PD15) on the
 STM32 pinout, but only CH1 and CH2 are listed in the MCU IO function table.
@@ -387,20 +368,9 @@ STM32 pinout, but only CH1 and CH2 are listed in the MCU IO function table.
 Both PWM outputs use Timer 4 (TIM4). The tachometer inputs typically provide
 two pulses per revolution for standard PC fans.
 
-**Implementation**: Use Zephyr's PWM driver for TIM4 channels 1 and 2. Use
-GPIO interrupt (rising edge) or timer input capture for tachometer inputs.
-Expose fan speed via Redfish ``Thermal`` resource and a ``fan`` shell command.
-
-.. code-block:: dts
-
-   &timers4 {
-       status = "okay";
-       pwm4: pwm {
-           status = "okay";
-           pinctrl-0 = <&tim4_ch1_pd12 &tim4_ch2_pd13>;
-           pinctrl-names = "default";
-       };
-   };
+The board nodes ``fan0`` (SOM, J35) and ``fan1`` (chassis, J36) each
+describe a 25 kHz PWM and a tachometer GPIO. Q27 and Q26 invert the PWM
+signals between the MCU and the connectors (sheet 24).
 
 I2C buses (I2C1: PB6/PB7, I2C3: PA8/PC9)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -431,71 +401,20 @@ I2C buses (I2C1: PB6/PB7, I2C3: PA8/PC9)
    * - AT24C02C EEPROM
      - 0x50 (1010000)
      - 1.8V
-     - 2 Kbit EEPROM. Stores carrier board information (serial number, MAC, manufacturing data). Write-protect controlled by PC8 (EEPROM_WP, active LOW per schematic).
+     - 2 Kbit EEPROM. Stores carrier board information (serial number, MAC, manufacturing data). PC8 high asserts write protection.
 
-The schematic notes (page 3 ADDRESS MAP):
+On sheet 19, R376/R377 connect MCU I2C1 directly to U63, and R378/R379
+connect the FT4232H to the same bus. U77 can also connect SoC I2C10 to
+this bus and I2C11 to the INA226 bus. Sheet 25 ties U77's select and
+active-low enable to PA3 through R719. Q34 pulls the control low when the
+host's 5 V supply is present. Leave PA3 high-impedance so Q34 can switch
+the host paths. The MCU can access U63 with either host power state.
 
-   "SOM, FT4232 and BMC MCU share I2C BUS"
-
-This means I2C1 is shared between the MCU, the SoC (I2C10), and the FT4232H
-(via BCBUS4/BCBUS5). Bus arbitration is controlled by a TMUX1574 mux (U77).
-
-**Related control GPIOs**:
-
-.. list-table::
-   :header-rows: 1
-
-   * - STM32 Pin
-     - Signal (from schematic)
-     - Direction
-     - Active
-     - Description
-   * - **PA3**
-     - I2C_MUX_EN
-     - Output
-     - \-
-     - Enable TMUX1574 mux (U77) for I2C bus routing. Controls whether SoC or MCU owns the shared I2C1 bus.
-   * - **PC8**
-     - EEPROM WRITE PROTECT
-     - Output
-     - HIGH
-     - EEPROM write-protect control. HIGH = protected, LOW = writable. (Confirmed: original firmware ``eepromwp-s 0`` writes PC8=LOW="disabled", ``eepromwp-s 1`` writes PC8=HIGH="enabled".)
-
-**Implementation**: Enable I2C1 and I2C3 in device tree. Implement:
-
-#. INA226 driver for 12V rail monitoring (voltage, current, power). Zephyr has
-   an upstream ``ti,ina226`` sensor driver. Expose via Redfish ``Power`` resource.
-#. EEPROM read/write for board identity data (serial number, MAC, etc.)
-#. I2C mux control (PA3) to arbitrate bus access with SoC. Set mux to MCU
-   before I2C1 operations, release after.
-
-.. code-block:: dts
-
-   &i2c1 {
-       pinctrl-0 = <&i2c1_scl_pb6 &i2c1_sda_pb7>;
-       pinctrl-names = "default";
-       status = "okay";
-       clock-frequency = <I2C_BITRATE_STANDARD>;
-
-       eeprom: eeprom@50 {
-           compatible = "atmel,at24";
-           reg = <0x50>;
-           size = <256>;
-       };
-   };
-
-   &i2c3 {
-       pinctrl-0 = <&i2c3_scl_pa8 &i2c3_sda_pc9>;
-       pinctrl-names = "default";
-       status = "okay";
-       clock-frequency = <I2C_BITRATE_STANDARD>;
-
-       ina226: ina226@44 {
-           compatible = "ti,ina226";
-           reg = <0x44>;
-           rshunt-micro-ohms = <1000>; /* 1 mOhm shunt resistor */
-       };
-   };
+The ``carrier-eeprom`` alias selects the AT24C02C on I2C1. The EEPROM's
+``wp-gpios`` property places the active-high PC8 write protect under the
+AT24 driver's control. The ``ina226`` node on I2C3 uses the 1 mΩ shunt and
+the vendor firmware's 2.5 mA current LSB. Both devices use deferred
+initialization. The INA226 receives power from the host's 3.3 V system rail.
 
 SPI to SoC (SPI2: PB9, PB10, PC2, PC3)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -584,21 +503,8 @@ Front panel LEDs (PD10, PD11)
      - HIGH
      - Front-panel sleep/standby LED indicator
 
-**Implementation**: Add as LED nodes in DTS. Drive PWR_LED on when host power
-is on (track ``host_power_state()``), SLP_LED when host is powered off but BMC is
-running (standby indicator).
-
-.. code-block:: dts
-
-   /* Add to the leds node in DTS: */
-   pwr_led: pwr_led {
-       gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
-       label = "Power LED";
-   };
-   slp_led: slp_led {
-       gpios = <&gpiod 11 GPIO_ACTIVE_HIGH>;
-       label = "Sleep LED";
-   };
+The board describes these outputs as ``front_power_led`` and
+``front_sleep_led``. The application uses the red RGB channel as ``power-led``.
 
 Other/misc GPIO (PE15)
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -635,7 +541,7 @@ independent channels, each appearing as a separate USB serial/JTAG interface:
    * - **B** (BDBUS)
      - PA13, PA14, PA15, PB3
      - MCU JTAG/SWD
-     - Direct connection to STM32 JTAG/SWD. Used by OpenOCD for BMC flashing. Level-shifted via TXB0108 (U45) between 3.3V and 1.8V.
+     - Direct connection to STM32 JTAG/SWD. Used by OpenOCD for BMC flashing. Level-shifted via TXB0108 (U48) between 3.3V and 1.8V.
    * - **C** (CDBUS)
      - via mux to PC6/PC7
      - UART (muxed)
@@ -645,7 +551,7 @@ independent channels, each appearing as a separate USB serial/JTAG interface:
      - MCU console UART
      - Direct connection to STM32 USART3. This is the Zephyr shell.
 
-The FT4232H also provides I2C via BCBUS4/BCBUS5, connected through a PCA9306
+The FT4232H also provides I2C via BDBUS5/BDBUS6, connected through a PCA9306
 level shifter (U49) to the shared EEPROM I2C bus (I2C1).
 
 UART mux architecture
@@ -730,13 +636,6 @@ The MCU controls the board's power-on sequence:
 Known bugs in current DTS/overlay
 ===================================
 
-#. **Missing reset-button alias**: The P550 overlay does not define
-   ``reset-button = &user_button_recovery``. The DTS defines the
-   ``user_button_recovery`` node and the ``sw0`` alias, but ``button.c`` looks for
-   ``DT_ALIAS(reset_button)``. This means the recovery button **does nothing**
-   on P550. Fix: add ``reset-button = &user_button_recovery;`` to the overlay
-   aliases section.
-
 #. **JTAG node compatible**: Both P550 and nucleo overlays use
    ``compatible = "gpio-leds"`` for the JTAG node with a comment "What is a
    better setting for this?". This works because ``gpio-leds`` provides the
@@ -756,7 +655,6 @@ Feature implementation priority
 
 Recommended order based on impact and complexity:
 
-#. **Fix reset-button alias** - one-line DTS fix, enables config-clear button
 #. **SOM reset** (PD5) - add a DTS node + ``reset-gpio-1`` alias;
    ``power_reset()`` pulses it and the sequencer holds it through power on
 #. **Power-good monitoring** (PE5) - add a GPIO node, list it as
@@ -883,8 +781,8 @@ bytes 0-46, then bitwise inverted (``~crc``). The original firmware function
 EEPROM access requirements
 ----------------------------
 
-#. **I2C mux**: Assert PA3 (I2C_MUX_EN) to route I2C1 bus to MCU before
-   any EEPROM access. The bus is shared with SoC (I2C10) and FT4232H.
+#. **I2C bus**: The MCU and FT4232H share the EEPROM bus directly. U77
+   connects the host to it when the host supply turns on. Leave PA3 released.
 #. **Write protect**: PC8 must be driven LOW to allow writes. The original
    firmware initializes PC8=HIGH (protected) at boot and only lowers it
    during explicit write operations.
@@ -928,9 +826,8 @@ WallaBMC implementation notes
 
 A ``boardinfo`` shell command should:
 
-#. Enable I2C1 in device tree (PB6 SCL, PB7 SDA)
-#. Configure PA3 as output for I2C mux control
-#. Configure PC8 as output for EEPROM write protect
+#. Initialize ``carrier-eeprom`` on I2C1 (PB6 SCL, PB7 SDA). Its AT24 driver
+   configures the PC8 write-protect signal.
 #. Read 51 bytes from EEPROM at I2C addr 0x50, offset 0x00
 #. Validate CRC32; fallback to offset 0x50 if primary corrupt
 #. Parse and display fields per the struct above

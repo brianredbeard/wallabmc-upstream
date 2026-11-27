@@ -7,6 +7,7 @@
 #include <st/f4/stm32f407Xe.dtsi>
 #include <st/f4/stm32f407v(e-g)tx-pinctrl.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
 
 / {
 	model = "SiFive HiFive Premier P550 MCU";
@@ -37,6 +38,14 @@
 			gpios = <&gpioe 9 GPIO_ACTIVE_HIGH>;
 			label = "Red LED";
 		};
+
+		front_power_led: power-led {
+			gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
+		};
+
+		front_sleep_led: sleep-led {
+			gpios = <&gpiod 11 GPIO_ACTIVE_HIGH>;
+		};
 	};
 
 	gpio_keys {
@@ -65,6 +74,49 @@
 		};
 	};
 
+	carrier-signals {
+		compatible = "sifive,hifive-premier-p550-signals";
+
+		pwrok: dc-power-good {
+			gpios = <&gpioe 5 GPIO_ACTIVE_HIGH>;
+		};
+
+		som_rst_detect: som-reset-detect {
+			gpios = <&gpiod 6 GPIO_ACTIVE_LOW>;
+		};
+
+		power_button: power-button {
+			gpios = <&gpioa 12 GPIO_ACTIVE_LOW>;
+		};
+
+		bootsel0: boot-select-0 {
+			gpios = <&gpiod 0 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		};
+
+		bootsel1: boot-select-1 {
+			gpios = <&gpiod 1 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		};
+
+		bootsel2: boot-select-2 {
+			gpios = <&gpiod 2 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		};
+
+		bootsel3: boot-select-3 {
+			gpios = <&gpiod 3 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		};
+	};
+
+	fan0: som-fan {
+		compatible = "pwm-fan";
+		pwms = <&pwm4 1 PWM_USEC(40) PWM_POLARITY_INVERTED>;
+		tach-gpios = <&gpioe 6 GPIO_ACTIVE_HIGH>;
+	};
+
+	fan1: chassis-fan {
+		compatible = "pwm-fan";
+		pwms = <&pwm4 2 PWM_USEC(40) PWM_POLARITY_INVERTED>;
+		tach-gpios = <&gpiob 14 GPIO_ACTIVE_HIGH>;
+	};
 
 	aliases {
 		led0 = &red_led;
@@ -152,5 +204,49 @@
 	eth_phy: ethernet-phy@0 {
 		compatible = "ethernet-phy";
 		reg = <0x00>;
+	};
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pb6 &i2c1_sda_pb7>;
+	pinctrl-names = "default";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
+
+	eeprom: eeprom@50 {
+		compatible = "atmel,at24";
+		reg = <0x50>;
+		size = <256>;
+		pagesize = <8>;
+		address-width = <8>;
+		timeout = <5>;
+		wp-gpios = <&gpioc 8 GPIO_ACTIVE_HIGH>;
+		zephyr,deferred-init;
+	};
+};
+
+&i2c3 {
+	pinctrl-0 = <&i2c3_scl_pa8 &i2c3_sda_pc9>;
+	pinctrl-names = "default";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
+
+	ina226: power-monitor@44 {
+		compatible = "ti,ina226";
+		reg = <0x44>;
+		rshunt-micro-ohms = <1000>;
+		current-lsb-microamps = <2500>;
+		avg-count = <16>;
+		zephyr,deferred-init;
+	};
+};
+
+&timers4 {
+	status = "okay";
+
+	pwm4: pwm {
+		pinctrl-0 = <&tim4_ch1_pd12 &tim4_ch2_pd13>;
+		pinctrl-names = "default";
+		status = "okay";
 	};
 };
