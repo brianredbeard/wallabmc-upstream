@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: © 2026 Red Hat, LLC
 # SPDX-License-Identifier: Apache-2.0
 [Unit]
-Description=WallaBMC SOM protocol daemon
-After=dev-ttyS2.device
-BindsTo=dev-ttyS2.device
+Description=WallaBMC SOM protocol daemon on %I
+After=dev-%i.device
+BindsTo=dev-%i.device
 
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/somd
+ExecStart=/usr/local/sbin/somd -d /dev/%I
 Restart=on-failure
 RestartSec=5
 

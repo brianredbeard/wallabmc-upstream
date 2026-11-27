@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,6 +14,9 @@ int __wrap_system(const char *command)
 
 	if (!expected || strcmp(expected, command))
 		abort();
+
+	if (atoi(getenv("SOMD_TEST_TERMINATE")))
+		raise(SIGTERM);
 
 	return atoi(getenv("SOMD_TEST_STATUS"));
 }

@@ -14,6 +14,12 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <glob.h>
+#include <limits.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/ioctl.h>
+#include <time.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +29,10 @@
 #include <unistd.h>
 
 #include "hfp_protocol.h"
+
+#ifndef SYSFS_ROOT
+#define SYSFS_ROOT "/sys"
+#endif
 
 static int use_syslog = 1;
 static int verbose;
@@ -97,19 +107,39 @@ static int read_exact(int fd, void *buf, size_t len)
 	return 0;
 }
 
+static int64_t monotonic_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 static int write_exact(int fd, const void *buf, size_t len)
 {
 	size_t pos = 0;
 	const uint8_t *p = buf;
+	int64_t deadline = monotonic_ms() + 1000;
 
 	while (pos < len) {
 		ssize_t n = write(fd, p + pos, len - pos);
 
-		if (n < 0) {
-			if (errno == EINTR)
-				continue;
-			return -1;
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+			struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+			int remaining = (int)(deadline - monotonic_ms());
+
+			if (remaining <= 0 || poll(&pfd, 1, remaining) == 0) {
+				errno = ETIMEDOUT;
+				return -1;
+			}
+			if (!(pfd.revents & POLLOUT))
+				return -1;
+			continue;
 		}
+		if (n <= 0)
+			return -1;
 		pos += n;
 	}
 	return 0;
@@ -158,18 +188,65 @@ static int sync_to_header(int fd)
 	return -1;
 }
 
-static int read_thermal(const char *path)
+/* Sysfs text attributes have one line. Reject a truncated or empty value. */
+static int read_attr(const char *dir, const char *name, char *value, size_t size)
 {
-	FILE *f;
-	int val = -1;
+	char path[PATH_MAX];
+	FILE *file;
+	int ret = -1;
 
-	f = fopen(path, "r");
-	if (!f)
+	if (snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path))
 		return -1;
-	if (fscanf(f, "%d", &val) != 1)
-		val = -1;
-	fclose(f);
-	return val;
+	file = fopen(path, "r");
+	if (!file)
+		return -1;
+	if (fgets(value, size, file)) {
+		size_t n = strcspn(value, "\n");
+		if (n && (value[n] == '\n' || feof(file))) {
+			value[n] = '\0';
+			ret = 0;
+		}
+	}
+	fclose(file);
+	return ret;
+}
+
+static int32_t read_sensor(const char *dir, const char *name)
+{
+	char buf[32], *end;
+	long val;
+
+	if (read_attr(dir, name, buf, sizeof(buf)) < 0)
+		return -1;
+	errno = 0;
+	val = strtol(buf, &end, 10);
+	if (errno || end == buf || *end || val < INT32_MIN || val > INT32_MAX)
+		return -1;
+	return (int32_t)val;
+}
+
+static struct hfp_pvt_info read_pvt(void)
+{
+	struct hfp_pvt_info pvt = { .cpu_temp = -1, .npu_temp = -1, .fan_speed = -1 };
+	glob_t dirs = {0};
+
+	if (glob(SYSFS_ROOT "/class/hwmon/hwmon[0-9]*", 0, NULL, &dirs) == 0) {
+		for (size_t i = 0; i < dirs.gl_pathc; i++) {
+			const char *dir = dirs.gl_pathv[i];
+			char label[64];
+
+			if (read_attr(dir, "label", label, sizeof(label)) < 0)
+				continue;
+			if (!strcmp(label, "CPU Core Temperature"))
+				pvt.cpu_temp = read_sensor(dir, "temp1_input");
+			else if (!strcmp(label, "npu_vdd"))
+				pvt.npu_temp = read_sensor(dir, "temp1_input");
+			else if (!strcmp(label, "FAN"))
+				pvt.fan_speed = read_sensor(dir, "fan1_input");
+		}
+	}
+	globfree(&dirs);
+	return pvt;
 }
 
 /*
@@ -199,6 +276,77 @@ static void send_reply(int fd, const struct hfp_message *req,
 		log_msg(LOG_ERR, "write reply: %s", strerror(errno));
 }
 
+/* TIOCOUTQ covers the software queue. A UART with a line-status register
+ * can also report when its physical transmitter is empty.
+ */
+static void drain_power_reply(int fd)
+{
+	int64_t deadline = monotonic_ms() + 1000;
+	int queued, lsr;
+
+	do {
+		if (ioctl(fd, TIOCOUTQ, &queued) < 0)
+			break;
+		if (!queued) {
+			if (ioctl(fd, TIOCSERGETLSR, &lsr) < 0) {
+				/* One full 267-byte frame takes under 24 ms at 115200 8N1. */
+				usleep(25000);
+				return;
+			}
+			if (lsr & TIOCSER_TEMT)
+				return;
+		}
+		usleep(5000);
+	} while (monotonic_ms() < deadline);
+	log_msg(LOG_WARNING, "power reply did not drain");
+}
+
+static void handle_power(int fd, const struct hfp_message *req)
+{
+	const char *command = req->cmd_type == HFP_CMD_POWER_OFF ? "/sbin/poweroff" : "/sbin/reboot";
+	sigset_t block, saved;
+	int flags, ret;
+
+	if (req->data_len != 0 || req->cmd_result != 0) {
+		send_reply(fd, req, HFP_RESULT_INVALID, NULL, 0);
+		return;
+	}
+	if (req->cmd_type == HFP_CMD_RESTART) {
+		char mode[32];
+		if (read_attr(SYSFS_ROOT "/kernel/reboot", "mode", mode, sizeof(mode)) < 0 ||
+		    strcmp(mode, "cold")) {
+			log_msg(LOG_WARNING, "P550 restart requires kernel reboot mode cold");
+			send_reply(fd, req, HFP_RESULT_UNSUPPORTED, NULL, 0);
+			return;
+		}
+	}
+
+	/* systemd can stop this service as soon as it accepts the request. Defer
+	 * termination until we have returned the actual command result over UART.
+	 */
+	sigemptyset(&block);
+	sigaddset(&block, SIGTERM);
+	sigaddset(&block, SIGINT);
+	if (sigprocmask(SIG_BLOCK, &block, &saved) < 0) {
+		send_reply(fd, req, HFP_RESULT_ERROR, NULL, 0);
+		return;
+	}
+	flags = fcntl(fd, F_GETFL);
+	if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+		send_reply(fd, req, HFP_RESULT_ERROR, NULL, 0);
+	} else {
+		log_msg(LOG_INFO, "BMC requested %s", command);
+		ret = system(command);
+		if (ret != 0)
+			log_msg(LOG_ERR, "%s failed (status %d)", command, ret);
+		send_reply(fd, req, ret == 0 ? HFP_RESULT_OK : HFP_RESULT_ERROR, NULL, 0);
+		drain_power_reply(fd);
+		if (fcntl(fd, F_SETFL, flags) < 0)
+			log_msg(LOG_ERR, "restoring UART flags: %s", strerror(errno));
+	}
+	sigprocmask(SIG_SETMASK, &saved, NULL);
+}
+
 static void handle_request(int fd, const struct hfp_message *req)
 {
 	const struct hfp_status status = {
@@ -206,29 +354,18 @@ static void handle_request(int fd, const struct hfp_message *req)
 		.capabilities = HFP_CAP_OPENSBI_POWER_NOTIFY,
 	};
 	struct hfp_pvt_info pvt;
-	const char *command;
-	int ret;
 
 	switch (req->cmd_type) {
 	case HFP_CMD_BOARD_STATUS:
 		send_reply(fd, req, HFP_RESULT_OK, (const uint8_t *)&status, sizeof(status));
 		break;
 	case HFP_CMD_PVT_INFO:
-		pvt.cpu_temp = read_thermal("/sys/class/thermal/thermal_zone0/temp");
-		pvt.npu_temp = read_thermal("/sys/class/thermal/thermal_zone1/temp");
-		pvt.fan_speed = -1;
+		pvt = read_pvt();
 		send_reply(fd, req, HFP_RESULT_OK, (const uint8_t *)&pvt, sizeof(pvt));
 		break;
 	case HFP_CMD_POWER_OFF:
 	case HFP_CMD_RESTART:
-		command = req->cmd_type == HFP_CMD_POWER_OFF ? "/sbin/poweroff" : "/sbin/reboot";
-		log_msg(LOG_INFO, "BMC requested %s", command);
-		ret = system(command);
-		if (ret != 0)
-			log_msg(LOG_ERR, "%s failed (status %d)", command, ret);
-
-		/* Only OpenSBI can notify the BMC that the OS has actually stopped. */
-		send_reply(fd, req, ret == 0 ? HFP_RESULT_OK : HFP_RESULT_ERROR, NULL, 0);
+		handle_power(fd, req);
 		break;
 	default:
 		send_reply(fd, req, HFP_RESULT_UNSUPPORTED, NULL, 0);

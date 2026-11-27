@@ -24,10 +24,13 @@ The host daemon and BMC share the 267-byte frame definition in
 
 ## What it does
 
-- Listens on `/dev/ttyS2` (SoC UART2) at 115200 8N1
+- Listens on the selected SoC UART2 tty at 115200 8N1
 - Receives 267-byte framed requests from the BMC
 - Replies to `CMD_BOARD_STATUS` (0x06) — keepalive acknowledgment
-- Replies to `CMD_PVT_INFO` (0x05) — CPU/NPU temperatures from sysfs
+- Replies to `CMD_PVT_INFO` (0x05) with CPU and NPU temperatures in millidegrees
+  Celsius and fan speed in RPM. It reads `temp1_input` from hwmon devices labeled
+  `CPU Core Temperature` and `npu_vdd`, and `fan1_input` from the device labeled
+  `FAN`. An unavailable reading is `-1`.
 - Replies `UNSUPPORTED` to unrecognized commands
 
 For a graceful power-off or restart, somd runs `/sbin/poweroff` or
@@ -39,8 +42,15 @@ Install a version of OpenSBI that implements this P550 UART handshake.
 On the BMC shell use `som status`, `som temp`, `power shutdown`, or
 `power restart`. Install this daemon before using the graceful operations.
 It advertises the OpenSBI completion handshake in its BOARD_STATUS reply, the
-ASCII signature `WBMC` followed by a capabilities byte with bit 0 set. WallaBMC can still poll an older daemon but refuses to
-issue it a power request because it can send a premature completion.
+ASCII signature `WBMC` followed by a capabilities byte with bit 0 set.
+WallaBMC can still poll an older daemon but refuses to issue it a power
+request because it can send a premature completion.
+
+A P550 restart requires `/sys/kernel/reboot/mode` to report `cold`.
+The daemon reads this setting before invoking reboot and returns
+`UNSUPPORTED` if it cannot confirm cold mode. OpenSBI's final RESTART
+notification authorizes a rail power cycle. Requesting a graceful restart
+of a powered-off host returns an error.
 
 A graceful operation holds the host power lock while it waits for the
 command reply and a matching final notification. If either times out, or
@@ -70,41 +80,33 @@ Cross-compile from another machine:
 make CC=riscv64-linux-gnu-gcc
 ```
 
-## Install
+## Identify the host UART and install the service
+
+The management link uses SoC UART2 at MMIO address `0x50920000`. Linux
+assigns the tty number from the kernel device tree. On vendor images this
+is usually `ttyS2`. On upstream kernels it may be `ttyS1`. Identify the
+line with the matching address:
+
+```bash
+sudo cat /proc/tty/driver/serial
+```
+
+For example, a line starting with `1:` and containing `mmio:0x50920000`
+identifies `/dev/ttyS1`. Use that tty as the service instance:
 
 ```bash
 sudo make install
-sudo systemctl enable --now somd
+sudo systemctl daemon-reload
+sudo systemctl enable --now somd@ttyS1.service
 ```
 
-This installs the binary to `/usr/local/sbin/somd` and the systemd unit
-to `/etc/systemd/system/somd.service`.
+The template binds both its device dependency and its `-d` argument to
+the chosen tty. When upgrading an installation of the former `somd.service`,
+stop and disable it before starting the instance.
 
-## Usage
-
-```
-somd [-d /dev/ttyS2] [-f] [-v]
-  -d  Serial device (default: /dev/ttyS2)
-  -f  Run in foreground (log to stderr instead of syslog)
-  -v  Verbose (repeat for more detail)
-```
-
-Test interactively:
+For foreground logging stop the service and run:
 
 ```bash
-sudo systemctl stop somd
-sudo ./somd -f -v -d /dev/ttyS2
+sudo systemctl stop somd@ttyS1.service
+sudo ./somd -f -v -d /dev/ttyS1
 ```
-
-## Serial port identification
-
-The correct serial port depends on the kernel's device tree enumeration.
-On the P550 with the ESWIN EIC7700X SoC:
-
-| Port | Address | Function |
-|------|---------|----------|
-| ttyS0 | 0x50900000 | SoC UART0 — kernel console |
-| ttyS1 | 0x50910000 | SoC UART1 — unused |
-| ttyS2 | 0x50920000 | SoC UART2 — BMC protocol link |
-
-Verify with: `sudo cat /proc/tty/driver/serial`
