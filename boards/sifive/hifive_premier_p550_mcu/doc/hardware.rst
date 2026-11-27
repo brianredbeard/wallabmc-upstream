@@ -149,26 +149,11 @@ SOM reset control (PD5 output, PD6 input)
      - LOW
      - SOM reset status feedback. Goes low when SOM is in reset. Can be used to confirm reset completed or detect SoC-initiated resets.
 
-**Implementation**: Add a ``reset-gpio-1`` alias in the overlay pointing to
-a new GPIO node for PD5 (active-low). ``power_reset()`` in ``power.c``
-pulses it for 1 second, and the sequencer holds it from BMC boot until the
-last rail is up. PD6 could optionally be used to confirm reset state or
-detect SoC-initiated resets.
-
-.. code-block:: dts
-
-   /* In the DTS gpio_keys node: */
-   som_reset: som_reset {
-       gpios = <&gpiod 5 GPIO_ACTIVE_LOW>;
-       label = "SOM_RESET";
-   };
-   som_rst_detect: som_rst_detect {
-       gpios = <&gpiod 6 GPIO_ACTIVE_LOW>;
-       label = "SOM_RST_DETECT";
-   };
-
-   /* In the overlay aliases: */
-   reset-gpio-1 = &som_reset;
+The application uses ``reset-gpio-1`` (``som_reset``) for a one-second
+warm reset and holds it while the host power rails are off or coming up.
+PD5 shares KEY_RESET_N with the front-panel reset switch and J55 through
+R290 (sheet 23). The open-drain output releases the line once the last
+rail is up. PD6 is described as ``som_rst_detect`` for reset feedback.
 
 Power-good monitoring (PE5)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -624,9 +609,6 @@ The MCU controls the board's power-on sequence:
 
 - Does not monitor DCDC_PWR_OK (PE5) to confirm power-on success: needs a
   GPIO node for PE5 listed as ``power-good`` of the ``dcdc`` rail
-- Does not hold SOM in reset during power-on: needs the ``reset-gpio-1``
-  alias on a PD5 node (see SOM reset), which the sequencer then holds from
-  BMC boot until the last rail is up
 - Does not drive front panel LEDs (PD10/PD11) to reflect power state
 - Does not detect power button presses (PA12)
 - Does not detect SoC-initiated resets via PD6 interrupt
@@ -655,9 +637,7 @@ Feature implementation priority
 
 Recommended order based on impact and complexity:
 
-#. **SOM reset** (PD5) - add a DTS node + ``reset-gpio-1`` alias;
-   ``power_reset()`` pulses it and the sequencer holds it through power on
-#. **Power-good monitoring** (PE5) - add a GPIO node, list it as
+#. **Power-good monitoring** (PE5) - list its GPIO node as
    ``power-good`` of the ``dcdc`` rail
 #. **Front panel LEDs** (PD10/PD11) - simple GPIO output, track power state
 #. **Power button** (PA12) - GPIO interrupt, triggers power on/off

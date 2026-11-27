@@ -28,6 +28,7 @@
     };
 
     aliases {
+        reset-gpio-1 = &som_reset;
         reset-button = &user_button_recovery;
         bootsel-0 = &bootsel0;
         bootsel-1 = &bootsel1;

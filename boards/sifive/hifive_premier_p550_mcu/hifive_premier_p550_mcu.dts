@@ -81,6 +81,11 @@
 			gpios = <&gpioe 5 GPIO_ACTIVE_HIGH>;
 		};
 
+		/* The front-panel switch and MCU share KEY_RESET_N. */
+		som_reset: som-reset {
+			gpios = <&gpiod 5 (GPIO_ACTIVE_LOW | GPIO_OPEN_DRAIN)>;
+		};
+
 		som_rst_detect: som-reset-detect {
 			gpios = <&gpiod 6 GPIO_ACTIVE_LOW>;
 		};
